@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>florencia-comercia</title>
+</head>
+
+<body>
+    <script>
+        class User {
+            constructor(id, name, role, password) {
+                this.id = id;
+                this.name = name;
+                this.role = role;
+                this.password = password;
+                this.cart = new Map();
+            }
+        }
+
+        class Product {
+            constructor(id, name, price, category) {
+                this.id = id;
+                this.name = name;
+                this.price = price;
+                this.category = category;
+                this.reviews = [];
+                this.ratings = [];
+            }
+
+            addReview(review, rating, userName) {
+                this.reviews.push({
+                    userName,
+                    text: review
+                });
+                this.ratings.push(rating);
+            }
+
+            getAverageRating() {
+                if (this.ratings.length === 0) return 0;
+                return (this.ratings.reduce((sum, rating) => sum + rating, 0) / this.ratings.length).toFixed(1);
+            }
+        }
+
+        class Order {
+            constructor(id, userId, products, totalPrice) {
+                this.id = id;
+                this.userId = userId;
+                this.date = new Date();
+                this.products = products;
+                this.totalPrice = totalPrice;
+            }
+        }
+
+        class UserService {
+            constructor() {
+                this.users = [];
+                this.currentUser = null;
+            }
+
+            signup(name, password, isAdmin = false) {
+                if (this.users.find(user => user.name == name)) {
+                    alert("Пользователь с таким именем уже зарегистрирован");
+                    return null;
+                }
+                let user = new User(this.users.length + 1, name, isAdmin ? "admin" : "user", password);
+                this.users.push(user);
+                return user;
+            }
+
+            signin(name, password) {
+                let user = this.users.find(user => user.name == name);
+                if (!user || password !== user.password) {
+                    alert("Неверные данные");
+                    return null;
+                }
+                this.currentUser = user;
+                return user;
+            }
+
+            addToCart(productName, quantity, productService) {
+                if (!this.currentUser) return false;
+                let productData = productService.products.get(productName);
+                if (!productData || productData.quantity < quantity) {
+                    alert("Недостаточно товара");
+                    return false;
+                }
+                this.currentUser.cart.set(productName, (this.currentUser.cart.get(productName) || 0) + quantity);
+                return true;
+            }
+
+            clearCart() {
+                if (this.currentUser) this.currentUser.cart.clear();
+            }
+        }
+
+        class ProductService {
+            constructor() {
+                this.products = new Map();
+                this.popularity = new Map(); // Счетчик популярности товаров
+            }
+
+            createProduct(name, quantity, price, category, user) {
+                if (!user || user.role != 'admin') {
+                    alert("Нет прав");
+                    return;
+                }
+                if (this.products.has(name)) {
+                    alert("Такой товар уже есть");
+                    return;
+                }
+                let product = new Product(this.products.size + 1, name, price, category);
+                this.products.set(name, {
+                    product,
+                    quantity
+                });
+                this.popularity.set(name, 0);
+                return product;
+            }
+
+            addReview(productName, review, rating, userName) {
+                let productData = this.products.get(productName);
+                if (!productData) {
+                    alert("Товар не найден");
+                    return;
+                }
+                productData.product.addReview(review, rating, userName);
+            }
+
+            getProductsSorted(sortBy = 'default') {
+                let productsArray = Array.from(this.products.values());
+
+                switch (sortBy) {
+                    case 'price_asc':
+                        return productsArray.sort((a, b) => a.product.price - b.product.price);
+                    case 'price_desc':
+                        return productsArray.sort((a, b) => b.product.price - a.product.price);
+                    case 'popular':
+                        return productsArray.sort((a, b) =>
+                            (this.popularity.get(b.product.name) || 0) - (this.popularity.get(a.product.name) || 0)
+                        );
+                    default:
+                        return productsArray;
+                }
+            }
+
+            incrementPopularity(productName) {
+                let current = this.popularity.get(productName) || 0;
+                this.popularity.set(productName, current + 1);
+            }
+        }
+
+        class OrderService {
+            constructor() {
+                this.orders = [];
+            }
+
+            createOrder(userId, cart, productService) {
+                if (cart.size === 0) {
+                    alert("Корзина пуста");
+                    return null;
+                }
+
+                let orderProducts = [];
+                let totalPrice = 0;
+
+                // Проверка доступности
+                for (let [name, quantity] of cart) {
+                    let productData = productService.products.get(name);
+                    if (!productData || productData.quantity < quantity) {
+                        alert(`"${name}" недоступен`);
+                        return null;
+                    }
+                }
+
+                // Создание заказа
+                for (let [name, quantity] of cart) {
+                    let productData = productService.products.get(name);
+                    orderProducts.push({
+                        product: productData.product,
+                        quantity
+                    });
+                    totalPrice += productData.product.price * quantity;
+                    productData.quantity -= quantity;
+                    productService.incrementPopularity(name); // Увеличиваем популярность
+                }
+
+                let order = new Order(this.orders.length + 1, userId, orderProducts, totalPrice);
+                this.orders.push(order);
+                return order;
+            }
+        }
+
+        // Инициализация системы
+        let userService = new UserService();
+        let productService = new ProductService();
+        let orderService = new OrderService();
+
+        function init() {
+            let admin = userService.signup("admin", "0000", true);
+            userService.signup("user1", "1111");
+
+            if (admin) {
+                userService.signin("admin", "0000");
+                productService.createProduct("Хлеб", 10, 50, "Выпечка", admin);
+                productService.createProduct("Молоко", 20, 80, "Молочные продукты", admin);
+                productService.createProduct("Сыр", 5, 200, "Молочные продукты", admin);
+
+                // Добавляем тестовые отзывы
+                productService.addReview("Хлеб", "Отличный хлеб!", 5, "user1");
+                productService.addReview("Хлеб", "Нормальный", 4, "user2");
+                productService.addReview("Молоко", "Свежее", 5, "user1");
+            }
+        }
+
+        // Демонстрация работы
+        init();
+
+        // Функции для отображения отзывов и рейтингов
+        function displayProductReviews(productName) {
+            let productData = productService.products.get(productName);
+            if (!productData) {
+                console.log("Товар не найден");
+                return;
+            }
+
+            let product = productData.product;
+            console.log(`=== ${product.name} ===`);
+            console.log(`Цена: ${product.price} руб.`);
+
+            if (product.reviews.length === 0) {
+                console.log("Отзывов и оценок пока нет");
+            } else {
+                console.log(`Средняя оценка: ${product.getAverageRating()}/5`);
+                console.log("Отзывы:");
+                product.reviews.forEach((review, index) => {
+                    console.log(`${index + 1}. ${review.userName}: ${review.text} (Оценка: ${product.ratings[index]}/5)`);
+                });
+            }
+            console.log("");
+        }
+
+        // Функции для фильтрации товаров
+        function displayProductsSorted(sortBy) {
+            let sortedProducts = productService.getProductsSorted(sortBy);
+            console.log(`Товары (сортировка: ${sortBy}):`);
+            sortedProducts.forEach(data => {
+                let product = data.product;
+                let avgRating = product.getAverageRating();
+                let reviewCount = product.reviews.length;
+                console.log(`- ${product.name}: ${product.price} руб. | Рейтинг: ${avgRating} | Отзывов: ${reviewCount}`);
+            });
+            console.log("");
+        }
+
+        // Тестирование системы
+        console.log("=== ДЕМОНСТРАЦИЯ СИСТЕМЫ ===");
+
+        // Показываем отзывы
+        displayProductReviews("Хлеб");
+        displayProductReviews("Молоко");
+        displayProductReviews("Сыр"); // У сыра нет отзывов
+
+        // Создаем заказ для увеличения популярности
+        let user = userService.signin("user1", "1111");
+        if (user) {
+            userService.addToCart("Хлеб", 2, productService);
+            userService.addToCart("Молоко", 1, productService);
+            let order = orderService.createOrder(user.id, user.cart, productService);
+            userService.clearCart();
+        }
+
+        // Показываем товары с разными сортировками
+        displayProductsSorted('default');
+        displayProductsSorted('price_asc');
+        displayProductsSorted('price_desc');
+        displayProductsSorted('popular');
+    </script>
+</body>
+
+</html>
